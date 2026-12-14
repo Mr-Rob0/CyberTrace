@@ -1,0 +1,88 @@
+<section class="metrics" aria-label="Analysis totals">
+{% for key,label,count,color in metrics %}
+  <{{'div' if presenting else 'a'}} class="card metric {{color}}" {% if not presenting %}href="{{url(key)}}"{% endif %}>
+    <span class="row"><span class="tile">{{icon(views[key][1],19)}}</span>{{label}}</span>
+    <strong>{{"{:,}".format(count)}}</strong>
+    <svg viewBox="0 0 96 34" preserveAspectRatio="none" class="spark" aria-hidden="true"></svg>
+  </{{'div' if presenting else 'a'}}>
+{% endfor %}
+</section>
+<div class="charts">
+  <section class="card">
+    <div class="bar">
+      <h2>Event activity</h2>
+      <select aria-label="Time interval" id="interval">{% for item in activity %}<option value="{{loop.index0}}">{{item.minutes}} min</option>{% endfor %}</select>
+    </div>
+    <div class="legend row">
+      <button aria-pressed="true" class="blue"><i></i>Events</button>
+      <button aria-pressed="true" class="amber"><i></i>Detections</button>
+    </div>
+    <div class="plot" data-series="{{activity|tojson|forceescape}}" tabindex="0" role="group" aria-label="Event and detection counts over time. Use the arrow keys to inspect intervals.">
+      <svg width="100%" height="100%" aria-hidden="true"></svg><output hidden></output>
+    </div>
+  </section>
+  <section class="card severity">
+    <div class="bar"><h2>Event severity</h2><button class="tip" aria-label="Severity of individual events, before correlation" title="Severity of individual events, before correlation">{{icon('help',16)}}</button></div>
+    <div class="breakdown">
+      <div class="ring">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          {% set ns=namespace(offset=0) %}
+          {% for severity,count in data.severities.items() if count %}
+          {% set part=100*count/data.events|length %}
+          <circle cx="60" cy="60" r="51" class="{{severity}}" fill="none" stroke="var(--color)" stroke-width="15" pathLength="100" stroke-dasharray="{{part - ([0.62,part/5]|min if part<100 else 0)}} 100" stroke-dashoffset="{{-ns.offset}}" transform="rotate(-90 60 60)"/>
+          {% set ns.offset=ns.offset+part %}{% endfor %}
+        </svg>
+        <div><strong>{{"{:,}".format(data.events|length)}}</strong>Events</div>
+      </div>
+      <div class="severity-list">
+        {% for severity,count in data.severities.items() if severity!='info' or count %}
+        <div class="{{severity}}"><i></i>{{severity|capitalize}}<b>{{count}}</b><span>{{"%.1f"|format(100*count/data.events|length)}}%</span></div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+</div>
+{% if incident and chain.steps %}
+<section class="card attack">
+  <div class="bar">
+    <div class="row"><h2>Attack path</h2><span class="case">{{incident.incident_id}}</span>{{badge(incident.severity)}}</div>
+    <div class="row">
+    <button id="play" class="btn" aria-controls="replay">{{icon("play",14)}}<span>Replay</span></button>
+    {% if not presenting %}<a class="link" href="{{url('path')}}">View investigation {{icon('arrow',16)}}</a>{% endif %}
+    </div>
+  </div>
+  <div class="flow">
+    {% for step in chain.steps %}
+    {% set glyph,color=stages.get(step.stage,("radar","blue")) %}
+    <{{'div' if presenting else 'a'}} {% if not presenting %}href="{{url('path')}}#{{step.step_id}}"{% endif %} class="stage {{color}}"
+       data-offset="{{(step.timestamp_start-data.start.replace(second=0,microsecond=0)).total_seconds()|int}}"
+       data-count="{{step.event_ids|length}}" data-confidence="{{(step.confidence*100)|round|int}}">
+      <span class="tile">{{icon(glyph,22)}}</span>
+      <strong>{{step.stage.replace('_',' ')|title}}</strong>
+      <time>{{step.timestamp_start.strftime('%H:%M:%S')}}</time>
+    </{{'div' if presenting else 'a'}}>
+    {% endfor %}
+  </div>
+  <div id="replay" hidden>
+    <div class="row transport">
+      <button id="previous" aria-label="Previous stage">{{icon("left",16)}}</button>
+      <button id="pause" aria-label="Pause replay">{{icon("pause",16)}}</button>
+      <button id="next" aria-label="Next stage">{{icon("right",16)}}</button>
+    </div>
+    <div id="stage-summary" role="status"></div>
+    <button id="stop" aria-label="End replay">{{icon("close",16)}}</button>
+  </div>
+</section>
+{% else %}
+<section class="card empty">{{icon('check',30)}}<h2>No attack path identified</h2><p>No related detections formed a reconstructable chain in this dataset.</p>
+{% if not presenting %}<a class="link" href="{{url('events')}}">Review events {{icon("arrow")}}</a>{% endif %}</section>
+{% endif %}
+{% if not presenting %}
+<section class="card recent">
+  <div class="bar"><h2>Recent detections</h2><a class="link" href="{{url('detections')}}">View all {{icon('arrow',16)}}</a></div>
+  <div class="scroll"><table><thead><tr><th>Time</th><th>Detection</th><th>Severity</th><th>Confidence</th><th>Evidence</th></tr></thead>
+  <tbody>{% for item in data.detections[:5] %}
+  <tr><td>{{item.timestamp.strftime('%H:%M:%S')}}</td><td>{{item.rule_name}}</td><td>{{badge(item.severity)}}</td><td>{{(item.confidence*100)|round|int}}%</td><td>{{evidence('rule',item.detection_id,item.event_ids|length ~ ' events')}}</td></tr>
+  {% else %}<tr><td colspan="5">No rules matched this dataset.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}

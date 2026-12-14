@@ -1,0 +1,103 @@
+{% if incident %}
+<div class="bar casebar">
+<div class="row">{% if data.incidents|length > 1 %}
+<select aria-label="Active incident" id="pick-case">{% for item in data.incidents %}<option value="{{item.incident_id}}" {% if incident==item %}selected{% endif %}>{{item.incident_id}}</option>{% endfor %}</select>
+{% else %}<b>{{incident.incident_id}}</b>{% endif %}
+{{badge(incident.severity)}}<span>{{incident.detection_count}} detections · {{incident.event_ids|length}} events</span></div>
+{% if view!="reports" %}<a href="{{url('reports')}}" class="link">{{icon('file',16)}}Open report</a>{% endif %}
+</div>
+{% endif %}
+{% if not incident and view!="reports" %}
+<section class="card empty">{{icon("check",32)}}<h2>No correlated incidents</h2><p>This view needs an incident. You can still inspect individual events or export a baseline report.</p><a class="link" href="{{url('reports')}}">View baseline report {{icon('arrow')}}</a></section>
+{% elif view=="incidents" %}
+{% for item in data.incidents %}
+<section class="card prose">
+<div class="bar"><div class="row"><h2>{{item.incident_id}}</h2>{{badge(item.severity)}}</div><span>{{item.status|capitalize}}</span></div>
+<p>{{item.start_time.strftime('%d %b %Y, %H:%M:%S')}} – {{item.end_time.strftime('%d %b %Y, %H:%M:%S')}} · {{(item.confidence*100)|round|int}}% confidence</p>
+<dl><dt>Detections</dt><dd>{{item.detection_count}}</dd><dt>Accounts</dt><dd>{{item.usernames|join(', ') or "—"}}</dd><dt>Hosts</dt><dd>{{item.hostnames|join(', ') or "—"}}</dd><dt>Source IPs</dt><dd>{{item.source_ips|join(', ') or "—"}}</dd><dt>Destination IPs</dt><dd>{{item.destination_ips|join(', ') or "—"}}</dd></dl>
+<div class="row"><a class="btn primary" href="/?view=path&case={{item.incident_id}}">Investigate {{icon('arrow',15)}}</a>
+{% if item==incident %}{{evidence('case',item.incident_id,'Inspect evidence')}}{% endif %}</div>
+</section>
+{% endfor %}
+{% elif view=="path" %}
+<section class="card prose">
+<h2>Probable root cause</h2>
+{% for cause in causes %}<details class="entry" {% if loop.first %}open{% endif %}>
+<summary><strong>{{cause.title}}</strong><span>{{(cause.confidence*100)|round|int}}% confidence</span>{{icon('down',16)}}</summary>
+<p>{{cause.reasoning}}</p></details>{% else %}<p>There is insufficient evidence to infer a cause.</p>{% endfor %}
+</section>
+<section class="card prose">
+<div class="bar"><h2>Reconstructed timeline</h2><a class="link" href="{{url('mitre')}}">MITRE ATT&CK {{icon("arrow",16)}}</a></div>
+<p>These stages are inferred from the events in this incident. Select a stage to see its reasoning and evidence.</p>
+<div class="timeline">
+{% for step in chain.steps %}
+{% set glyph,color=stages.get(step.stage,('radar','blue')) %}
+<details class="entry {{color}}" id="{{step.step_id}}" {% if loop.first %}open{% endif %}>
+<summary><span class="tile">{{icon(glyph,20)}}</span><strong>{{step.stage.replace('_',' ')|title}}</strong><time>{{step.timestamp_start.strftime('%H:%M:%S')}} – {{step.timestamp_end.strftime('%H:%M:%S')}}</time>{{icon('down',16)}}</summary>
+<h3>{{step.title}}</h3>
+<p>{{step.observed_evidence or step.description}}</p>
+<p>{{step.inference_reason}}</p>
+{% if step.inferred_technique %}<p>{{step.inferred_technique}}</p>{% endif %}
+<p>{{(step.confidence*100)|round|int}}% confidence · {{step.detection_ids|length}} linked detections</p>
+{{evidence('step',step.step_id,'Inspect ' ~ step.event_ids|length ~ ' events')}}
+</details>
+{% else %}<p>No stages could be reconstructed.</p>{% endfor %}
+</div>
+{% if graph.edges %}
+<details><summary>Stage connections {{icon('down',15)}}</summary>
+{% for edge in graph.edges %}
+<p><a class="link" href="#{{edge.source}}">{{graph.nodes[edge.source].stage.replace('_',' ')|title}}</a>
+{{edge.relationship.replace('_',' ')}} <a class="link" href="#{{edge.target}}">{{graph.nodes[edge.target].stage.replace('_',' ')|title}}</a></p>
+{% endfor %}
+</details>
+{% endif %}
+</section>
+{% elif view=="mitre" %}
+<section class="card prose">
+<div class="bar"><h2>{{mappings|length}} mapped techniques</h2><a class="link" href="{{url('response')}}">Plan response {{icon('arrow',16)}}</a></div>
+{% for m in mappings %}
+<details class="entry">
+<summary><span class="case">{{m.technique_id}}</span><strong>{{m.technique_name}}</strong><span>{{m.tactic}}</span>{{icon('down',16)}}</summary>
+<p>{{m.rationale}}</p><p>{{(m.confidence*100)|round|int}}% confidence</p>
+{{evidence('technique',m.technique_id,'Inspect linked events')}}
+</details>
+{% else %}<p>No supported techniques were identified for this incident.</p>{% endfor %}</section>
+{% elif view=="response" %}
+<section class="card prose">
+<div class="row"><h2>Response priority · {{risk.overall_score}}/100</h2>{{badge(risk.risk_level)}}</div>
+<p>{{(risk.confidence*100)|round|int}}% evidence confidence</p>
+<details><summary>How priority is calculated</summary>
+<p>{{risk.disclaimer}}</p>
+{% for factor,detail in risk.factors.items() %}<p>{{factor.replace('_',' ')|capitalize}} · {{detail.points}} points</p>{% endfor %}</details>
+</section>
+<section class="card prose"><h2>Recommended actions</h2>
+{% for action in actions %}<div class="item">{{badge(action.priority)}}<div><strong>{{action.action}}</strong><p>{{action.rationale}}</p></div></div>{% endfor %}
+</section>
+<section class="card prose">
+<h2>What if these controls were active?</h2><p>Compare potential effects on the reconstructed stages. The estimate cannot establish whether a control would have stopped the incident.</p>
+<form data-action="simulate">
+<div class="fields">{% for option in options %}<label><input type="checkbox" name="controls" value="{{option}}" {% if option in controls %}checked{% endif %}> {{option}}</label>{% endfor %}</div>
+<button class="btn primary">Run simulation</button></form>
+<div class="notice">{% if simulation.blocked_at %}First possible disruption at {{simulation.blocked_at.title}}. Estimated downstream coverage is {{simulation.effectiveness}}%.{% else %}{{simulation.explanation}}{% endif %}</div>
+</section>
+{% elif view=="reports" %}
+<section class="card prose">
+<div class="bar"><h2>{{"Incident report" if report else "Baseline report"}}</h2>
+<div class="row"><a class="btn" href="{{md_url}}" download>{{icon('download',15)}}Markdown</a><a class="btn" href="{{json_url}}" download>{{icon('download',15)}}JSON</a></div></div>
+<p>Exports can include sensitive evidence. Review them before sharing.</p>
+{% if report %}
+{% for warning in report.validation_warnings %}<p class="notice">{{warning}}</p>{% endfor %}
+{% if report.generation_method=='llm' %}<h3>AI-assisted summary</h3><p>{{report.executive_summary}}</p>
+{% else %}<h3>Evidence summary</h3><p>CyberTrace grouped {{incident.detection_count}} detections from {{incident.event_ids|length}} events into this incident with {{(incident.confidence*100)|round|int}}% confidence. This summary was generated locally.</p>{% endif %}
+{% if causes %}<h3>Probable root cause</h3><strong>{{causes[0].title}}</strong><p>{{causes[0].reasoning}}</p>{% endif %}
+<h3>Attack timeline</h3>{% for step in chain.steps %}<p>{{step.timestamp_start.strftime('%H:%M:%S')}} · {{step.title}}</p>{% endfor %}
+<h3>Mapped techniques</h3><p>{% for m in mappings %}{{m.technique_id}} · {{m.technique_name}}<br>{% else %}No mapped techniques.{% endfor %}</p>
+<h3>Recommended response</h3>
+{% for rec in report.defensive_recommendations %}<p>{{rec.action}}</p>{% endfor %}
+<details><summary>Limitations and gaps</summary>{% for gap in report.limitations_and_gaps %}<p>{{gap}}</p>{% endfor %}</details>
+<form data-action="generate"><input type="hidden" name="case" value="{{incident.incident_id}}">
+<button name="mode" value="local" class="btn">Regenerate locally</button>
+{% if provider %}<p>AI assistance sends incident evidence to the configured external model.</p><button name="mode" value="ai" class="btn primary">Send evidence and generate</button>{% endif %}</form>
+{% else %}<p>No incident was identified in {{data.events|length}} events. Review {{data.detections|length}} detections and {{data.outliers|length}} statistical anomalies before drawing conclusions.</p>{% endif %}
+</section>
+{% endif %}

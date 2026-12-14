@@ -22,7 +22,7 @@ CyberTrace accepts security log files and:
 8. Recommends defensive actions
 9. Provides "What-if" analysis
 10. Generates an AI-powered investigation report
-11. Presents everything via a Streamlit dashboard
+11. Presents everything in the CyberTrace web workspace
 
 ---
 
@@ -84,7 +84,7 @@ What-if Analysis
       ↓
 AI Investigation Report
       ↓
-Streamlit Dashboard
+CyberTrace Web Workspace
 ```
 
 ---
@@ -93,7 +93,10 @@ Streamlit Dashboard
 
 ```
 CyberTrace/
-├── app.py                  # Streamlit web application entry point
+├── web_app.py              # Starlette application entry point
+├── web/                    # HTML, CSS, JavaScript, and web controls
+├── workspace.py            # Shared investigation workflow
+├── app.py                  # Legacy Streamlit launcher
 ├── preprocessing/          # Log parsing and normalization
 ├── detection/              # Rule-based and ML-based threat detection
 ├── correlation/            # Event correlation and incident detection
@@ -123,7 +126,7 @@ CyberTrace/
 ## 🛠️ Technology Stack
 
 - **Language:** Python 3.11+
-- **Web UI:** Streamlit
+- **Web UI:** Starlette, HTML, CSS, and JavaScript
 - **Data Processing:** Pandas, NumPy
 - **ML:** Scikit-learn
 - **Graphs:** NetworkX, PyVis
@@ -145,11 +148,21 @@ venv\Scripts\activate        # Windows
 pip install -r requirements.txt
 
 # 3. Run the application
-streamlit run app.py
+python -m uvicorn web_app:app --port 8000
 
 # 4. Run tests
 pytest tests/
 ```
+
+Open [CyberTrace](http://127.0.0.1:8000) after starting the server. The web workspace keeps its session state in the local server process. For the legacy interface, run `streamlit run app.py`.
+
+### Using the web workspace
+
+- Open **Overview** to see the selected time range. Click a chart interval or attack stage to inspect the events behind it. Use **Ctrl K** to jump to a page or search all events.
+- Choose **Replay** to follow the inferred stages in sequence. The purple line marks the time bin containing the start of the current stage. Each stage gets the same display time regardless of its actual duration.
+- Select **Upload logs** to analyze a UTF-8 CSV up to 25 MB. If CyberTrace cannot identify the timestamp, assign it in **Data source**. Uploaded content stays in server memory for the session. Replacing the dataset clears the previous filters, report and download links.
+- Choose **Present** for screen sharing. It shows aggregate activity, event severity and the inferred path. Anyone with control of the browser can exit this view and access the full workspace. Keep this unauthenticated app on localhost and review exports before sharing.
+- Use **Response plan** to compare controls. The simulation estimates how a control might affect the inferred stages.
 
 ---
 
@@ -570,7 +583,7 @@ Phase 9 integrates an AI-assisted and deterministic incident investigation repor
                       |  - Typed Python Dataclass         |
                       |  - GitHub-Flavored Markdown Export|
                       |  - Structured JSON Export         |
-                      |  - Streamlit UI Dashboard Views   |
+                      |  - Investigation Workspace Views   |
                       +-----------------------------------+
 ```
 
@@ -591,17 +604,16 @@ The AI reporting engine is provider-agnostic and relies on standard environment 
 
 ### 🚀 How to Run the Feature
 
-#### 1. Via Streamlit Web Dashboard
+#### 1. Via the CyberTrace Web Workspace
 Launch the web interface:
 ```powershell
-.\venv\Scripts\streamlit.exe run app.py
+.\venv\Scripts\python.exe -m uvicorn web_app:app --port 8000
 ```
 1. Select a dataset (e.g. `combined_attack.csv`).
-2. Scroll to **"AI Incident Report Generator (Phase 9)"**.
-3. Inspect the active provider badge (e.g., `🟢 Configured Provider` or `🟡 Deterministic Fallback Active`).
-4. Select the detected incident from the dropdown.
-5. Click **"🚀 Generate Incident Report"**.
-6. View executive summary, attack progression, MITRE mappings, ML signals, recommendations, and download the report in Markdown or JSON format.
+2. Open **Reports**.
+3. Select the incident if multiple cases exist. CyberTrace prepares a local report by default, or a baseline report if no incident was found.
+4. If a provider is configured, **Send evidence and generate** sends incident evidence to that provider for AI assistance.
+5. Review the findings and download Markdown or JSON. These files can include identifying details and raw evidence.
 
 #### 2. Programmatically via Python API
 ```python

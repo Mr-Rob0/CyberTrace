@@ -1,0 +1,121 @@
+{% from "icons.html" import icon %}
+{% set presenting = view == "present" %}
+{% set title = "Security overview" if view in ("overview","present") else views[view][0] %}
+{% set suffix = "&case=" ~ incident.incident_id if incident else "" %}
+{% macro url(key) -%}/?view={{key}}{{suffix}}{%- endmacro %}
+{% macro badge(value) %}<span class="badge {{value|lower}}">{{ value|capitalize }}</span>{% endmacro %}
+{% macro evidence(kind, key, label) %}
+<form data-action="evidence"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="key" value="{{ key }}"><button class="link">{{label}} {{icon('arrow',15)}}</button></form>
+{% endmacro %}
+{% macro nav(key) %}
+<a href="{{url(key)}}" {% if key==view %}aria-current="page"{% endif %} title="{{views[key][0]}}">{{icon(views[key][1],19)}}<span>{{views[key][0]}}</span>{% if key=="incidents" and data.incidents %}<b>{{data.incidents|length}}</b>{% endif %}</a>
+{% endmacro %}
+{% macro brand() %}<a href="/" class="brand"><img width="34" height="38" src="/static/mark.svg" alt=""><span>CyberTrace</span></a>{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}} · CyberTrace</title>
+<link rel="icon" href="/static/mark.svg">
+<link rel="stylesheet" href="/static/workspace.css">
+<script src="/static/theme.js"></script>
+<script defer src="/static/workspace.js"></script>
+</head>
+<body class="{{'presenting' if presenting else ''}}">
+<a class="skip" href="#main">Skip to content</a>
+{% if not presenting %}
+<aside id="sidebar">
+  {{brand()}}
+  <nav aria-label="Main">
+    <h3>Workspace</h3>
+    {{nav('overview')}}{{nav('events')}}{{nav('detections')}}{{nav('anomalies')}}
+    <h3>Investigation</h3>
+    {{nav('incidents')}}{{nav('path')}}{{nav('mitre')}}{{nav('response')}}
+    <h3>Output</h3>
+    {{nav('reports')}}
+  </nav>
+  <div class="bottom">
+    <a class="dataset" href="{{ url('data') }}" {% if view=='data' %}aria-current="page"{% endif %}>
+      <span>{{icon("database",16)}} Data source {{icon("right",14)}}</span>
+      <strong>{{data.name}}</strong>
+      <small>{{"Sample dataset" if data.sample else "Uploaded CSV"}}</small>
+    </a>
+    <button data-open="guide">{{icon("book")}}<span>Quick guide</span></button>
+  </div>
+</aside>
+<button id="shade" aria-label="Close menu" hidden></button>
+{% endif %}
+{% macro theme_switch() %}
+<button id="theme" type="button" aria-label="Dark mode" aria-pressed="false" title="Toggle dark mode">{{icon("moon",19)}}{{icon("sun",19)}}</button>
+{% endmacro %}
+<header>
+  {% if presenting %}{{brand()}}<div class="row">{{theme_switch()}}<a class="btn" href="{{url('overview')}}">Exit presentation {{icon("close",15)}}</a></div>
+  {% else %}
+  <div class="row crumb">
+    <button id="menu" aria-label="Toggle navigation" aria-controls="sidebar">{{icon("panel",19)}}</button>
+    <span class="divider"></span><a href="/">Workspace</a>{{icon("right",14)}}<strong>{{views[view][0]}}</strong>
+  </div>
+  <div class="row tools">
+    {{theme_switch()}}
+    <button data-open="search" class="quick" aria-label="Search workspace">{{icon("search",16)}}<span>Search workspace</span><kbd>Ctrl K</kbd></button>
+    <a href="{{url('present')}}" title="Presentation view" aria-label="Presentation view">{{icon("monitor")}}<span>Present</span></a>
+    <span class="divider"></span><button data-open="guide" aria-label="Open quick guide">{{icon("help",20)}}</button>
+  </div>
+  {% endif %}
+</header>
+<main id="main">
+  <div class="heading">
+    <div>
+      <h1>{{title}}</h1>
+      <div class="meta row">{{icon("calendar",15)}} {{ data.start.strftime('%d %b %Y') }}<i></i>{{data.start.strftime('%H:%M')}} – {{ data.end.strftime('%d %b %Y, %H:%M' if data.end.date()!=data.start.date() else '%H:%M') }}</div>
+    </div>
+    {% if not presenting %}
+    <div class="row actions">
+      <button class="btn" data-open="sources">{{icon("database",16)}}<span>{{data.name.replace('_',' ').removesuffix('.csv')|title if data.sample else data.name}}</span>{% if data.sample %}<small>Sample</small>{% endif %}{{icon("down",14)}}</button>
+      <button class="btn primary" data-open="upload">{{icon("upload",16)}}Upload logs</button>
+    </div>
+    {% else %}<span class="muted">{{"Sample data" if data.sample else "Uploaded data"}} · Summary only</span>{% endif %}
+  </div>
+  {% if data.parsed.failed_rows or data.parsed.capability_notes %}
+  <div class="notice">{{data.parsed.failed_rows}} rows skipped. Some checks may have limited coverage. {% if not presenting %}<a href="{{url('data')}}">Review data source</a>{% endif %}</div>
+  {% endif %}
+  {% if view == 'overview' or presenting %}{% include 'overview.html' %}
+  {% elif view in ('events','detections','anomalies','data') %}{% include 'evidence.html' %}
+  {% else %}{% include 'investigation.html' %}{% endif %}
+</main>
+{% if not presenting %}
+{% macro dialog(name,label) %}
+<dialog id="{{name}}" aria-label="{{label}}">
+<div class="bar"><h2>{{label}}</h2><button data-close aria-label="Close">{{icon("close")}}</button></div>{{caller()}}
+</dialog>
+{% endmacro %}
+{% call dialog("sources","Choose a dataset") %}
+<p>Switching datasets replaces your current analysis.</p>
+<form data-action="sample" class="choices">
+{% for name in samples %}<button name="name" value="{{name}}">{{icon("database",16)}}{{name.removesuffix('.csv').replace('_',' ')|title}}{% if data.sample and data.name == name %}{{icon("tick")}}{% endif %}</button>{% endfor %}
+</form>
+<button class="btn primary" data-open="upload">{{icon("upload")}}Upload your own logs</button>
+{% endcall %}
+{% call dialog("upload","Upload logs") %}
+<p>Choose a UTF-8 CSV with a timestamp column. Source, IP, username and action fields improve detection coverage.</p>
+<form data-action="upload">
+<label class="drop">{{icon("cloud",34)}}<strong>Drop your CSV here or browse</strong><span>Up to 25 MB</span><input type="file" required name="file" accept=".csv,text/csv"></label>
+<p>Analysis runs on this server. A successful upload replaces the current dataset.</p>
+<button class="btn primary">Analyze logs {{icon("arrow")}}</button>
+</form>
+{% endcall %}
+{% call dialog("guide","Quick guide") %}
+<h3>1. Choose a source</h3><p>Try a sample or upload a CSV. Check Data source for skipped rows and column assignments.</p>
+<h3>2. Follow the evidence</h3><p>Detections are rule matches. Incidents group related matches. Select a stage on the attack path to review the events behind it. An ML anomaly alone does not establish an attack.</p>
+<h3>3. Plan a response</h3><p>Compare defensive controls in Response plan, then export the findings in Reports.</p>
+<h3>Sharing your screen</h3><p>Present shows totals, charts and inferred stages without filenames, raw events or identity fields. Anyone using this browser can exit it. Reports and evidence exports may contain sensitive details.</p>
+{% endcall %}
+{% call dialog("search","Search workspace") %}
+<form data-action="filters"><input type="search" name="term" placeholder="Find a page or search events…" aria-label="Search pages or events" autofocus required>
+<input type="hidden" name="global" value="1">
+<div class="choices">{% for key in views %}<a href="{{url(key)}}">{{icon(views[key][1])}}{{views[key][0]}}</a>{% endfor %}</div>
+<button class="btn primary">{{icon('search')}}Search all events</button></form>
+{% endcall %}
+{% endif %}
+<div id="status" role="status" hidden></div>
+</body></html>

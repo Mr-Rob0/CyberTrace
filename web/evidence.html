@@ -1,0 +1,87 @@
+{% if view == "data" %}
+<section class="card prose">
+  <h2>{{pending[0] if pending else data.name}}</h2>
+  {% if pending %}
+  <p class="notice">Choose which column contains timestamps to finish importing this CSV. Your previous analysis stays available until the mapping succeeds.</p>
+  <form data-action="cancel"><button class="btn">Cancel import</button></form>
+  {% else %}
+  <p>{{data.parsed.successful_rows}} rows imported · {{data.parsed.failed_rows}} skipped · {{data.sources|length}} log sources</p>
+  {% for note in data.parsed.capability_notes %}<p>{{note}}</p>{% endfor %}
+  {% if data.parsed.failed_rows %}<p>Check the timestamps and values in these CSV rows{% if data.parsed.failed_rows>20 %} (first 20){% endif %} — {{data.parsed.errors[:20]|map(attribute='row_number')|join(', ')}}</p>{% endif %}
+  {% endif %}
+</section>
+<section class="card prose">
+<h2>Column mapping</h2><p>Match each field to a CSV header. Leave a field set to Auto to use the detected mapping.</p>
+<form data-action="mapping">
+<div class="fields">
+{% for key in fields %}
+<label>{{key.replace('_',' ')|title}}
+<select name="{{key}}" {% if pending and key=="timestamp" %}required{% endif %}>
+<option value="">Auto</option>
+{% for header in (pending[2] if pending else data.headers) %}<option value="{{header}}" {% if not pending and data.parsed.column_mapping.get(key)==header %}selected{% endif %}>{{header}}</option>{% endfor %}
+</select></label>
+{% endfor %}
+</div>
+<div class="row"><button class="btn primary">Apply mapping</button><button type="button" class="btn" id="auto">Reset to auto</button></div>
+</form></section>
+{% else %}
+{% if view == 'events' %}
+<section class="card">
+<div class="bar"><h2>{{total}} of {{data.events|length}} events</h2><a class="link" href="{{csv_url}}" download>{{icon("download",15)}}Export CSV</a></div>
+{% if linked %}<p class="notice">{{scope or "Showing linked evidence"}}. Clear filters to see all events.</p>{% endif %}
+<form class="filters" data-action="filters">
+<input type="search" name="term" value="{{filters.get('term','')}}" placeholder="Search ID, IP, user, host or message" aria-label="Search events">
+{% for name,options in [('source',data.sources),('severity',data.severities)] %}
+<details class="filter"><summary class="btn">{{name|capitalize}} · {{filters.get(name,options)|length}} {{icon('down',14)}}</summary>
+<div><button type="button" class="link toggle-all">Toggle all</button>
+{% for option in options %}<label><input type="checkbox" name="{{name}}" value="{{option}}" {% if option in filters.get(name,options) %}checked{% endif %}>{{option}}</label>{% endfor %}</div>
+</details>
+{% endfor %}
+<button class="btn primary">Apply</button><button class="link" type="button" data-clear>Clear filters</button>
+</form>
+<div class="scroll">
+<table><thead><tr><th>Time</th><th>Event ID</th><th>Source</th><th>Type</th><th>Severity</th><th>Source IP</th><th>Destination IP</th><th>User</th><th>Action</th></tr></thead>
+<tbody>{% for event in rows %}<tr>
+<td>{{event.timestamp.strftime('%d %b %H:%M:%S')}}</td>
+<td><button class="link" data-open="entry{{loop.index}}">{{event.event_id}}</button>
+<dialog id="entry{{loop.index}}" aria-label="Event details"><div class="bar"><h2>{{event.event_id}}</h2><button data-close aria-label="Close">{{icon('close')}}</button></div>
+<dl>{% for field in fields %}<dt>{{field.replace('_',' ')|capitalize}}</dt><dd>{{event|attr(field) or '—'}}</dd>{% endfor %}</dl>
+</dialog></td>
+<td>{{event.source}}</td><td>{{event.event_type.replace('_',' ')}}</td><td>{{badge(event.severity)}}</td>
+<td>{{event.source_ip or '—'}}</td><td>{{event.destination_ip or '—'}}</td><td>{{event.username or '—'}}</td><td>{{event.action or '—'}}</td>
+</tr>{% else %}<tr><td colspan="9">No events match these filters. Try clearing them or changing the search.</td></tr>{% endfor %}</tbody>
+</table></div>
+<p class="muted">Select an event ID to inspect the original message and all recorded fields.</p>
+</section>
+{% elif view == "detections" %}
+<section class="card">
+<h2>{{total}} rule matches</h2>
+{% for item in rows %}
+<details class="entry">
+<summary>{{badge(item.severity)}}<strong>{{item.rule_name}}</strong><time>{{item.timestamp.strftime('%d %b %H:%M:%S')}}</time>{{icon('down',16)}}</summary>
+<p>{{item.description}}</p><p>{{item.rule_id}} · {{(item.confidence*100)|round|int}}% confidence</p>
+{{evidence('rule',item.detection_id,'Review ' ~ item.event_ids|length ~ ' linked events')}}
+</details>
+{% else %}<p>No rules matched the selected logs.</p>{% endfor %}
+</section>
+{% else %}
+<section class="card prose">
+<h2>{{total}} unusual events</h2>
+<p>Isolation Forest compares these events with baseline activity. Higher scores indicate more unusual behavior. Check the supporting event before treating a signal as a threat.</p>
+<div class="hist" aria-label="Score distribution for all events">
+{% for count in histogram %}<div style="--height:{{100*count/(histogram|max or 1)}}%" title="{{loop.index0/10}} – {{loop.index/10}} · {{count}} events"><b>{{count}}</b><span>{{loop.index0/10}}</span></div>{% endfor %}
+</div>
+<div class="scroll"><table><thead><tr><th>Event</th><th>Score</th><th>Contributing factors</th></tr></thead><tbody>
+{% for item in rows %}<tr><td>{{evidence('event',item.event_id,item.event_id)}}</td><td>{{"%.3f"|format(item.anomaly_score)}}</td><td class="wrap">{{item.contributing_factors|join(' · ') or item.explanation}}</td></tr>
+{% else %}<tr><td colspan="3">No unusual activity was flagged.</td></tr>{% endfor %}
+</tbody></table></div>
+</section>
+{% endif %}
+{% if pages>1 %}
+<div class="row pages">
+{% if page>1 %}<a class="btn" href="{{url(view)}}&page={{page-1}}">Previous</a>{% endif %}
+Page {{page}} of {{pages}}
+{% if page<pages %}<a class="btn" href="{{url(view)}}&page={{page+1}}">Next {{icon('arrow',14)}}</a>{% endif %}
+</div>
+{% endif %}
+{% endif %}
